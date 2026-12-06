@@ -1,9 +1,0 @@
-2026-12-06 20:02:37,582 INFO    ui: UI on http://127.0.0.1:5001 (llm=mock)
- * Serving Flask app 'app'
- * Debug mode: off
-2026-12-06 20:02:37,660 INFO    werkzeug: [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
- * Running on http://127.0.0.1:5001
-2026-12-06 20:02:37,661 INFO    werkzeug: [33mPress CTRL+C to quit[0m
-2026-12-06 20:02:39,208 INFO    werkzeug: 127.0.0.1 - - [06/Dec/2026 20:02:39] "GET /api/info HTTP/1.1" 200 -
-2026-12-06 20:02:40,348 INFO    werkzeug: 127.0.0.1 - - [06/Dec/2026 20:02:40] "GET /api/info HTTP/1.1" 200 -
-2026-12-06 20:02:45,922 INFO    werkzeug: 127.0.0.1 - - [06/Dec/2026 20:02:45] "GET /api/info HTTP/1.1" 200 -
