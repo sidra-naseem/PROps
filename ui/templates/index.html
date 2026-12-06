@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Agentic Calculator Control</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--line:#e2e5ea;--ink:#1d2330;--mute:#667085;--ok:#137a3f;--bad:#b42318;--warn:#b54708;--acc:#2b59c3}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,Segoe UI,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:#1d2330;color:#fff;padding:.7rem 1.2rem;display:flex;gap:1rem;align-items:center;flex-wrap:wrap}
+header h1{font-size:1.05rem;margin:0}header .pill{background:#ffffff22;border-radius:99px;padding:.1rem .6rem;font-size:.8rem}
+main{display:grid;grid-template-columns:320px 1fr;gap:1rem;padding:1rem;max-width:1400px;margin:auto}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.8rem 1rem;margin-bottom:1rem}
+.card h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);margin:0 0 .6rem}
+textarea{width:100%;font:inherit;padding:.5rem;border:1px solid var(--line);border-radius:6px;resize:vertical}
+button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:6px;padding:.35rem .8rem;cursor:pointer}
+button.primary{background:var(--acc);color:#fff;border-color:var(--acc)}button.ok{background:var(--ok);color:#fff;border-color:var(--ok)}
+button.no{background:var(--bad);color:#fff;border-color:var(--bad)}button:disabled{opacity:.5;cursor:default}
+.chips button{font-size:.78rem;margin:.15rem .15rem 0 0;padding:.15rem .5rem}
+.badge{display:inline-block;border-radius:99px;padding:.05rem .55rem;font-size:.75rem;font-weight:600;background:#eef0f4;color:var(--mute)}
+.done,.verified,.applied{background:#dcf5e5;color:var(--ok)}.failed,.needs_human,.rejected,.rolled_back{background:#fde4e1;color:var(--bad)}
+.running,.awaiting_approval,.proposed{background:#fff0d6;color:var(--warn)}
+table{width:100%;border-collapse:collapse}td,th{padding:.3rem .4rem;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+pre.diff{background:#0f1420;color:#d8dee9;padding:.6rem;border-radius:6px;overflow:auto;max-height:300px;margin:.4rem 0;font-size:.8rem}
+.add{color:#7ee787}.del{color:#ff7b72}.hunk{color:#79c0ff}
+.msg{border-left:3px solid var(--line);padding:.15rem .6rem;margin:.25rem 0}.msg.task{border-color:var(--acc)}
+.msg.result{border-color:var(--ok)}.msg.retry,.msg.rollback{border-color:var(--warn)}.msg.approval_request,.msg.decision{border-color:#7a3fbf}
+.mute{color:var(--mute);font-size:.82rem}.run{cursor:pointer;padding:.3rem .2rem;border-bottom:1px solid var(--line)}.run:hover{background:#f0f3fa}
+.bug{display:flex;justify-content:space-between;gap:.4rem;align-items:center;padding:.2rem 0;font-size:.82rem}
+</style></head><body>
+<header><h1>Agentic Calculator &mdash; Orchestrator</h1><span class="pill" id="mode"></span><span class="pill" id="tok"></span>
+<span class="pill"><a href="http://127.0.0.1:5000" target="_blank" style="color:#fff">calculator :5000</a></span></header>
+<main>
+<aside>
+ <div class="card"><h2>New request</h2>
+  <textarea id="req" rows="3" placeholder="e.g. Add a modulo operation / Fix the failing tests"></textarea>
+  <div style="margin:.5rem 0"><button class="primary" id="go">Run</button> <span id="err" class="mute"></span></div>
+  <div class="chips" id="chips"></div></div>
+ <div class="card"><h2>Bug lab (inject a failure)</h2><div id="bugs"></div></div>
+ <div class="card"><h2>Execution history</h2><div id="runs" class="mute">none yet</div></div>
+</aside>
+<section id="view"><div class="card mute">Submit a request or pick a past run.</div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const badge=s=>`<span class="badge ${esc(s)}">${esc(String(s).replace('_',' '))}</span>`;
+let cur=null,timer=null;
+const EX=['Fix the failing tests','Add a modulo operation','Add an absolute value operation','Run the tests'];
+$('chips').innerHTML=EX.map(e=>`<button>${e}</button>`).join('');
+$('chips').onclick=e=>{if(e.target.tagName=='BUTTON')$('req').value=e.target.textContent};
+async function api(u,o){const r=await fetch(u,o);return{ok:r.ok,j:await r.json().catch(()=>({}))}}
+$('go').onclick=async()=>{$('err').textContent='';
+ const r=await api('/api/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request:$('req').value})});
+ if(!r.ok){$('err').textContent=r.j.error;return}cur=r.j.id;poll()};
+async function decide(pid,ok){await api(`/api/runs/${cur}/decision`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({patch_id:pid,approved:ok})});poll()}
+function diff(d){return '<pre class="diff">'+d.split('\n').map(l=>`<div class="${l[0]=='+'&&!l.startsWith('+++')?'add':l[0]=='-'&&!l.startsWith('---')?'del':l[0]=='@'?'hunk':''}">${esc(l)}</div>`).join('')+'</pre>'}
+function render(r){
+ const plan=r.plan.map(s=>`<tr><td>${s.id+1}</td><td><b>${esc(s.agent)}</b></td><td>${esc(s.goal)}<div class="mute">why: ${esc(s.reason)}</div></td><td>${badge(s.status)}</td></tr>`).join('');
+ const msgs=r.messages.map(m=>`<div class="msg ${esc(m.kind)}"><span class="mute">+${m.t}s ${esc(m.from)} &rarr; ${esc(m.to)} · ${esc(m.kind)}</span><br>${esc(m.text)}</div>`).join('');
+ const patches=r.patches.map(p=>`<div style="margin-bottom:.8rem"><b>${esc(p.id)}</b> ${badge(p.status)} <span class="mute">${esc(p.files.join(', '))} · ${p.changed_lines} changed lines</span><div>${esc(p.summary)}</div>${diff(p.diff)}
+  ${r.pending_patch==p.id?`<button class="ok" onclick="decide('${esc(p.id)}',true)">Approve &amp; apply</button> <button class="no" onclick="decide('${esc(p.id)}',false)">Reject</button>`:''}</div>`).join('')||'<span class="mute">no patches yet</span>';
+ const tests=r.test_runs.map(t=>`<tr><td>${esc(t.label)}</td><td>${t.passed}/${t.total}</td><td>${t.failed?`<span style="color:var(--bad)">${t.failed} failing</span>`:'<span style="color:var(--ok)">all pass</span>'}${t.failures.slice(0,4).map(f=>`<div class="mute">${esc(f.id.split('::')[1])}: ${esc(f.message)}</div>`).join('')}${t.regressions.length?`<div style="color:var(--bad)">regressions: ${esc(t.regressions.map(x=>x.split('::')[1]).join(', '))}</div>`:''}</td></tr>`).join('');
+ $('view').innerHTML=`<div class="card"><h2>Request</h2><b>${esc(r.request)}</b> ${badge(r.status)}
+  <div class="mute">run ${esc(r.id)} · intent: ${esc(r.intent||'…')} (by ${esc(r.plan_source||'…')}) · agent calls ${r.agent_calls} · LLM tokens ${r.tokens}</div>
+  ${r.result?`<p><b>Outcome:</b> ${esc(r.result)}</p>`:''}</div>
+ ${r.pending_patch?'<div class="card" style="border-color:var(--warn)"><b>Waiting for your approval</b> &mdash; review the diff below, then Approve or Reject.</div>':''}
+ <div class="card"><h2>Execution plan &amp; agent selection</h2><table>${plan}</table></div>
+ <div class="card"><h2>Proposed code changes</h2>${patches}</div>
+ <div class="card"><h2>Test results</h2><table>${tests||'<tr><td class="mute">no test runs yet</td></tr>'}</table></div>
+ <div class="card"><h2>Agent communication</h2>${msgs}</div>`}
+async function poll(){clearTimeout(timer);if(!cur)return;
+ const r=await api('/api/runs/'+cur);if(r.ok)render(r.j);refresh();
+ if(!r.ok||['planning','running','awaiting_approval'].includes(r.j.status))timer=setTimeout(poll,1000)}
+async function refresh(){
+ const i=(await api('/api/info')).j;$('mode').textContent=`LLM: ${i.model}`;$('tok').textContent=`tokens used: ${i.usage.prompt_tokens+i.usage.completion_tokens} (${i.usage.calls} calls)`;
+ $('go').disabled=i.busy;
+ const h=(await api('/api/runs')).j.runs||[];
+ $('runs').innerHTML=h.map(x=>`<div class="run" onclick="cur='${esc(x.id)}';poll()">${badge(x.status)} ${esc(x.request.slice(0,40))}</div>`).join('')||'none yet';
+ const b=(await api('/api/bugs')).j.bugs||[];
+ $('bugs').innerHTML=b.map(x=>`<div class="bug"><span title="${esc(x.description)}">${esc(x.id)} ${x.status=='injected'?badge('failed').replace('failed','bug on'):''}</span>
+  <button onclick="bug('${x.id}','${x.status=='injected'?'restore':'inject'}')">${x.status=='injected'?'restore':'inject'}</button></div>`).join('')}
+async function bug(id,a){const r=await api(`/api/bugs/${id}/${a}`,{method:'POST'});if(!r.ok)$('err').textContent=r.j.error;refresh()}
+refresh();setInterval(()=>{if(!timer)refresh()},4000);
+</script></body></html>

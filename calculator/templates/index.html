@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Calculator</title>
+<style>
+ body{font-family:system-ui,sans-serif;max-width:520px;margin:2rem auto;padding:0 1rem;color:#222}
+ input,select,button{font:inherit;padding:.4rem;margin:.2rem 0}
+ #out{font-size:1.3rem;margin:.8rem 0;min-height:1.6rem}.err{color:#b00020}
+ table{width:100%;border-collapse:collapse;font-size:.9rem}td,th{border-bottom:1px solid #ddd;padding:.25rem;text-align:left}
+</style></head><body>
+<h1>Calculator</h1>
+<select id="op"></select>
+<input id="a" type="number" step="any" placeholder="a">
+<input id="b" type="number" step="any" placeholder="b">
+<button id="go">Calculate</button>
+<div id="out"></div>
+<h3>History <button id="clear">Clear</button></h3>
+<table id="hist"></table>
+<script>
+const $=id=>document.getElementById(id); let ops=[];
+async function loadOps(){ops=(await (await fetch('/api/operations')).json()).operations;
+ $('op').innerHTML=ops.map(o=>`<option>${o.name}</option>`).join('');sync()}
+function sync(){const o=ops.find(o=>o.name==$('op').value);$('b').style.display=o&&o.operands<2?'none':''}
+async function loadHist(){const r=await fetch('/api/history');const j=await r.json();
+ $('hist').innerHTML=r.ok?'<tr><th>Op</th><th>Operands</th><th>Result</th></tr>'+j.history.map(h=>
+ `<tr><td>${h.operation}</td><td>${h.operands.join(', ')}</td><td>${h.result}</td></tr>`).join(''):`<tr><td class="err">${j.error}</td></tr>`}
+$('op').onchange=sync;
+$('go').onclick=async()=>{const body={operation:$('op').value,a:parseFloat($('a').value)};
+ if($('b').style.display!=='none')body.b=parseFloat($('b').value);
+ const r=await fetch('/api/calculate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const j=await r.json();$('out').className=r.ok?'':'err';$('out').textContent=r.ok?'= '+j.result:j.error;loadHist()};
+$('clear').onclick=async()=>{await fetch('/api/history',{method:'DELETE'});loadHist()};
+loadOps();loadHist();
+</script></body></html>
